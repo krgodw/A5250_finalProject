@@ -1,11 +1,13 @@
 ## Yield response to N source and rate (6 site-years, 2025-2026)
-## Prints every comparison in the Methods and every value in the Results of
-## "Methods: Yield Response to N Source and Rate". nlraa tools (femiguez):
-## SSquadp3xs, SSlinp, SSexpfp, IC_tab, R2M, predict_nlme, simulate_nlme, IA_tab;
-## emmeans for LSD comparisons of curve parameters
-library(readr); library(dplyr); library(ggplot2); library(nlme); library(nlraa); library(emmeans)
 
-## ---- 0. Data -----------------------------------------------------------------
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(nlme)
+library(nlraa)
+library(emmeans)
+
+## ---- 0. Data 
 yield_file <- "C:/Users/godwin/Documents/data/yield_master_2526.csv"
 out_dir    <- dirname(yield_file)
 
@@ -25,8 +27,8 @@ lrt <- function(m0, m1) {
   c(chisq = round(a$L.Ratio[2], 1), df = diff(a$df), P = signif(a$`p-value`[2], 2))
 }
 
-## ======================= METHODS ==============================================
-## ---- M1. Separate fits for each combination (NWRF ESN excluded) -------------
+## METHODS
+## ---- M1. Separate fits for each combination (NWRF ESN excluded)
 ys <- droplevels(subset(yield, !trt %in% c("NWRF2025_ESN", "NWRF2026_ESN")))
 fn <- list(qp = yield_Mg_ha_dry ~ SSquadp3xs(rate_kg_ha, a, b, xs),
            lp = yield_Mg_ha_dry ~ SSlinp(rate_kg_ha, a, b, xs),
@@ -61,7 +63,7 @@ g.as <- gnls(fn$as, data = ys, params = Asym + R0 + lrc ~ trt - 1, start = st$as
 cat("\nM1. Separate fits\n"); print(IC_tab(g.qp, g.as, g.lp, g.ep))
 cat("Combinations without lack of fit (P > 0.05), of 15:\n"); print(colSums(lof > 0.05))
 
-## ---- M2. Mixed models, site-year random effects on every parameter ----------
+## ---- M2. Mixed models, site-year random effects on every parameter
 L.qp <- nlsList(yield_Mg_ha_dry ~ SSquadp3xs(rate_kg_ha, a, b, xs) | siteyear, data = yield)
 L.lp <- nlsList(yield_Mg_ha_dry ~ SSlinp(rate_kg_ha, a, b, xs) | siteyear, data = yield)
 L.ep <- nlsList(yield_Mg_ha_dry ~ SSexpfp(rate_kg_ha, a, c, xs) | siteyear, data = yield)
@@ -72,12 +74,12 @@ m.ep <- nlme(L.ep, random = pdDiag(a + c + xs ~ 1))
 m.as <- nlme(L.as, random = pdDiag(Asym + R0 + lrc ~ 1))
 cat("\nM2. Mixed models\n"); print(IC_tab(m.qp, m.lp, m.ep, m.as))
 
-## ---- M3. Failed fits for each of the 85 whole plots (not used) --------------
+## ---- M3. Failed fits for each of the 85 whole plots (not used) 
 cat("\nM3. Failed whole-plot fits\n")
 print(sapply(fn, function(f) sum(sapply(split(yield, yield$wp), function(d)
   is.null(tryCatch(nls(f, data = d), error = function(e) NULL))))))
 
-## ---- M4. Model development --------------------------------------------------
+## ---- M4. Model development 
 fit1 <- m.qp                                                          ## 1. site-year
 fe   <- fixef(fit1)
 fit2 <- update(fit1, fixed = list(a ~ 1, b + xs ~ fert),              ## 2. N source on b, xs
@@ -93,7 +95,7 @@ cat("\nM4. Model development\n")
 print(cbind(AIC = sapply(list(fit1, fit2, fit3, fit4, fit5), AIC),
             rbind(NA, lrt(fit1, fit2), lrt(fit2, fit3), lrt(fit3, fit4), lrt(fit4, fit5))))
 
-## ---- M5. Whole plot retained; terms tested and not retained -----------------
+## ---- M5. Whole plot retained; terms tested and not retained 
 fit5_nowp <- update(fit3, weights = varIdent(form = ~ 1 | siteyear))
 cat("\nM5. Change in N source estimates and SEs without whole plot\n")
 print(cbind(d_est = fixef(fit5_nowp)[src] - fe5[src],
@@ -113,7 +115,7 @@ print(rbind(a_source = lrt(fit5, fit5a), location = lrt(fit5, fit5l), correlated
 print(VarCorr(fit5w)[c("a", "b.(Intercept)"), ])     ## whole-plot variance on b ~ 0
 print(round(cbind(final = fe5, correlated = fixef(fit5c)), 4))
 
-## ---- M6. Full structure: quadratic-plateau vs Mitscherlich ------------------
+## ---- M6. Full structure: quadratic-plateau vs Mitscherlich
 fa  <- fixef(m.as)
 as5 <- update(m.as, fixed = list(R0 ~ 1, Asym + lrc ~ fert),
               start = c(fa["R0"], fa["Asym"], 0, 0, 0, fa["lrc"], 0, 0, 0),
@@ -122,8 +124,8 @@ as5 <- update(m.as, fixed = list(R0 ~ 1, Asym + lrc ~ fert),
               groups = ~ siteyear/blk/wp, weights = varIdent(form = ~ 1 | siteyear))
 cat("\nM6. Full structure\n"); print(IC_tab(fit5, as5))
 
-## ======================= RESULTS ==============================================
-## ---- R1. N source tests (likelihood ratio) and contrasts with URE -----------
+## RESULTS
+## ---- R1. N source tests (likelihood ratio) and contrasts with URE 
 fit5.b  <- update(fit5, fixed = list(a + b ~ 1, xs ~ fert), start = fe5[-(3:5)])
 fit5.xs <- update(fit5, fixed = list(a ~ 1, b ~ fert, xs ~ 1), start = fe5[-(7:9)])
 fit5.0  <- update(fit5, fixed = list(a + b + xs ~ 1), start = fe5[c(1, 2, 6)])
@@ -132,13 +134,13 @@ print(rbind(b_and_xs = lrt(fit5.0, fit5), b = lrt(fit5.b, fit5), xs = lrt(fit5.x
 print(summary(fit5)$tTable, digits = 3)               ## Wald tests shown, not used
 print(R2M(fit5))
 
-## ---- R2. Without FNH3 (AEA 2026 only) ---------------------------------------
+## ---- R2. Without FNH3 (AEA 2026 only) 
 fit5_noF <- update(fit5, data = droplevels(subset(yield, fert != "FNH3")), start = fe5[c(1:4, 6:8)])
 k <- c("b.fertESN", "b.fertSNH3", "xs.fertESN", "xs.fertSNH3")
 cat("\nR2. ESN and SNH3 contrasts without FNH3\n")
 print(round(cbind(all = fe5[k], no_FNH3 = fixef(fit5_noF)[k], diff = fixef(fit5_noF)[k] - fe5[k]), 4))
 
-## ---- R3. Mitscherlich sensitivity -------------------------------------------
+## ---- R3. Mitscherlich sensitivity 
 fe.as <- fixef(as5)
 as5.A <- update(as5, fixed = list(R0 + Asym ~ 1, lrc ~ fert), start = fe.as[-(3:5)])
 as5.l <- update(as5, fixed = list(R0 ~ 1, Asym ~ fert, lrc ~ 1), start = fe.as[-(7:9)])
@@ -147,14 +149,14 @@ cat("\nR3. Mitscherlich N source tests\n")
 print(rbind(Asym_and_lrc = lrt(as5.0, as5), Asym = lrt(as5.A, as5), lrc = lrt(as5.l, as5)))
 print(summary(as5)$tTable[c("Asym.fertSNH3", "lrc.fertSNH3"), ], digits = 3)   ## descriptive
 
-## ---- R4. Residual diagnostics -----------------------------------------------
+## ---- R4. Residual diagnostics 
 yield$r_std <- resid(fit5, type = "normalized")
 cat("\nR4. Standardized residuals beyond +/-3\n")
 print(subset(yield, abs(r_std) > 3, c(siteyear, plot, fert, rate_kg_ha, yield_Mg_ha_dry, r_std)))
 plot(fit5, resid(., type = "n") ~ fitted(.), abline = 0)
 plot(fit5, siteyear ~ resid(., type = "n"), abline = 0)
 
-## ---- R5. Join point and plateau for each combination ------------------------
+## ---- R5. Join point and plateau for each combination 
 ## fixed effects + predicted site-year random effects
 re  <- ranef(fit5, level = 1)
 par <- function(p, f) fe5[paste0(p, ".(Intercept)")] + ifelse(f == "URE", 0, fe5[paste0(p, ".fert", f)])
@@ -167,7 +169,7 @@ cmb <- yield %>% distinct(siteyear, fert) %>% arrange(siteyear, fert) %>%
 cat("\nR5. Join point and plateau yield\n"); print(cmb, digits = 4)
 write_csv(cmb, file.path(out_dir, "R5_joinpoint_plateau.csv"))
 
-## ---- R6. Pairwise N source comparisons, Fisher's protected LSD --------------
+## ---- R6. Pairwise N source comparisons, Fisher's protected LSD 
 ## emmeans on each nlme parameter (param =), unadjusted pairwise t-tests = LSD.
 ## Interpret a parameter's pairs only if its R1 likelihood-ratio test is significant.
 ## a is common to all sources (zero-N plots get no source), so only b and xs.
@@ -183,8 +185,8 @@ lsd_tab <- bind_rows(lsd("b"), lsd("xs")) %>%
 print(lsd_tab, digits = 3)
 write_csv(lsd_tab, file.path(out_dir, "R6_source_LSD.csv"))
 
-## ======================= FIGURES ==============================================
-## ---- F1. Observed vs simulated, by N source ---------------------------------
+## FIGURES
+## ---- F1. Observed vs simulated, by N source
 ## site-year level: each environment's curve for that source, without block and
 ## whole-plot effects. psim = 1 draws the fixed effects (nlraa allows residual
 ## error only at the deepest level), so bars show uncertainty in the curve.
@@ -206,7 +208,7 @@ p_ovs <- ggplot(yield, aes(sim, yield_Mg_ha_dry)) +
 p_ovs
 ggsave(file.path(out_dir, "yield_observed_vs_simulated.png"), p_ovs, width = 10, height = 3.6, dpi = 300)
 
-## ---- F2. Average response by N source, 95% band -----------------------------
+## ---- F2. Average response by N source, 95% band
 ## predict_nlme: fixed effects only (level 0), band from 1000 draws of the fixed effects
 pop <- expand.grid(rate_kg_ha = 0:336, fert = levels(yield$fert)) %>%
   mutate(fert = factor(fert, levels = levels(yield$fert)))
@@ -220,7 +222,7 @@ p_pop <- ggplot(pop, aes(rate_kg_ha, Estimate, color = fert, fill = fert)) +
 p_pop
 ggsave(file.path(out_dir, "yield_average_response.png"), p_pop, width = 6, height = 4, dpi = 300)
 
-## ---- F3. Curve for each site-year x N source (17 panels) --------------------
+## ---- F3. Curve for each site-year x N source (17 panels) 
 sy <- merge(cmb, data.frame(N = 0:336)) %>%
   mutate(fit = ifelse(N < xs, a + b * N - b / (2 * xs) * N^2, plateau))   ## quadratic-plateau
 p_sy <- ggplot(yield, aes(rate_kg_ha, yield_Mg_ha_dry)) +

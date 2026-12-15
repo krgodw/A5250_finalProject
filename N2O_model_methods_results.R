@@ -1,13 +1,4 @@
-# =============================================================================
-# Cumulative N2O response to N source and rate (2025-2026)
-# Reproduces every model comparison in the Methods and every value in the
-# Results of "Methods: N2O Response to N Source and Rate".
-#
-# Final model: exponential on the log scale
-#   log(y) = year intercept + (year x source) slope * N + block + whole plot + e
-# Tools from nlraa (femiguez): IC_tab, R2M, simulate_lme, IA_tab
-# emmeans: slope comparisons among N sources by Fisher's LSD (no adjustment)
-# =============================================================================
+## Cumulative N2O response to N source and rate (2025-2026)
 
 library(readr)
 library(dplyr)
@@ -16,7 +7,7 @@ library(nlme)
 library(nlraa)
 library(emmeans)
 
-# ---- 0. Data -----------------------------------------------------------------
+## ---- 0. Data 
 n2o_file <- "C:/Users/godwin/Documents/1_csm/project/tables/n2o_cumulative_2526.csv"
 out_dir  <- dirname(n2o_file)
 
@@ -32,21 +23,18 @@ n2o <- read_csv(n2o_file, show_col_types = FALSE) %>%
          y       = n2o_total_g_ha) %>%
   as.data.frame()
 
-# Jacobian of the log transform: adds to a log-scale AIC to put it on the raw scale
+## Jacobian of the log transform: adds to a log-scale AIC to put it on the raw scale
 J <- 2 * sum(log(n2o$y))
 
-# =============================================================================
-# METHODS
-# =============================================================================
-
-# ---- M1. Error scale: SD vs mean ---------------------------------------------
+## METHODS
+## ---- M1. Error scale: SD vs mean 
 mv <- n2o %>% group_by(trt, rate_kg_ha) %>%
   summarise(m = mean(y), s = sd(y), .groups = "drop")
 mv_slope <- coef(lm(log(s) ~ log(m), data = mv))[2]
 cat("\nM1. Slope of log(SD) on log(mean), 35 cells:", round(mv_slope, 2), "\n")
 
-# ---- M2. Response function and error scale (Table: function comparison) ------
-# all five: year intercept, year x source slope, block / whole-plot random intercepts
+## ---- M2. Response function and error scale (Table: function comparison)
+## all five: year intercept, year x source slope, block / whole-plot random intercepts
 f_lin   <- lme(y ~ year + trt:rate100, random = ~ 1 | block / wp, data = n2o, method = "ML")
 f_linVP <- update(f_lin, weights = varPower())
 f_log   <- lme(log(y) ~ year + trt:rate100, random = ~ 1 | block / wp, data = n2o, method = "ML")
@@ -57,8 +45,8 @@ f_exp   <- nlme(y ~ SSexpf(rate100, a, c),
                 data = n2o, method = "ML")
 f_expVP <- update(f_exp, weights = varPower())
 
-# IC_tab needs models on the same response, so the raw-scale ones go through IC_tab
-# and the log-scale model is added with the Jacobian correction
+## IC_tab needs models on the same response, so the raw-scale ones go through IC_tab
+## and the log-scale model is added with the Jacobian correction
 fn_tab <- data.frame(
   model = c("Exponential, log scale (multiplicative error)",
             "Linear, raw scale + variance power", "Exponential, raw scale + variance power",
@@ -69,7 +57,7 @@ fn_tab$dAIC <- fn_tab$AIC - min(fn_tab$AIC)
 cat("\nM2. Response function and error scale\n"); print(fn_tab, digits = 5)
 print(IC_tab(f_lin, f_linVP, f_exp, f_expVP))   #raw-scale models among themselves
 
-# ---- M3. Model development (Table: stepwise) ---------------------------------
+## ---- M3. Model development (Table: stepwise)
 s1 <- gls(log(y) ~ year + year:rate100, data = n2o, method = "ML")          #exponential, by year
 s2 <- gls(log(y) ~ year + trt:rate100,  data = n2o, method = "ML")          #+ source on slope
 s3 <- lme(log(y) ~ year + trt:rate100, random = ~ 1 | block,      data = n2o, method = "ML")
@@ -88,14 +76,14 @@ step_tab <- data.frame(step      = 1:4,
 cat("\nM3. Model development\n"); print(step_tab)
 cat("\nBlock and whole-plot variances (estimated near zero):\n"); print(VarCorr(s4))
 
-# lack of fit: exponential vs cell means (N rate as a factor)
+## lack of fit: exponential vs cell means (N rate as a factor)
 s_cell <- update(s4, fixed = log(y) ~ trt:factor(rate_kg_ha) - 1)
 cat("\nM3. Lack of fit vs cell means\n"); print(anova(s4, s_cell))
 
-# ---- M4. Terms tested and not retained ---------------------------------------
-# quadratic for every year x source (predicts falling emission for 2026 SNH3)
+## ---- M4. Terms tested and not retained 
+## quadratic for every year x source (predicts falling emission for 2026 SNH3)
 t_quad <- update(s4, fixed = log(y) ~ year + trt:rate100 + trt:I(rate100^2))
-# quadratic for the other six combinations only
+## quadratic for the other six combinations only
 n2o$quad6 <- ifelse(n2o$trt == "2026_SNH3", 0, n2o$rate100^2)
 n2o$trt6  <- factor(ifelse(n2o$trt == "2026_SNH3", "2026_URE", as.character(n2o$trt)))  #placeholder level; quad6 = 0 there
 t_quad6 <- update(s4, fixed = log(y) ~ year + trt:rate100 + trt6:quad6, data = n2o)
@@ -117,20 +105,17 @@ cat("\nM4. Terms tested and not retained\n"); print(drop_tab)
 t_yr <- lme(log(y) ~ trt:rate100, random = ~ 1 | year / block / wp, data = n2o, method = "ML")
 cat("\nYear as a random effect: variance\n"); print(VarCorr(t_yr)[2, "Variance"])
 
-# =============================================================================
-# RESULTS
-# =============================================================================
-
-# ---- R1. Likelihood-ratio test of N source -----------------------------------
+## RESULTS
+## ---- R1. Likelihood-ratio test of N source
 s4_none <- update(s4, fixed = log(y) ~ year + year:rate100)    #one slope per year
 cat("\nR1. N source effect on the slope\n"); print(lrt(s4_none, s4, "Slope"))
 
-# ---- R2. Final model by REML, R2 ---------------------------------------------
+## ---- R2. Final model by REML, R2
 fin <- update(s4, method = "REML")
 cat("\nR2. Final model\n"); print(summary(fin)$tTable, digits = 3)
 print(R2M(fin))
 
-# ---- R3. Fold change per 100 kg N, contrasts with URE ------------------------
+## ---- R3. Fold change per 100 kg N, contrasts with URE
 emt <- emtrends(fin, ~ trt | year, var = "rate100")
 fold_tab <- as.data.frame(emt) %>%
   transmute(year, trt, fold = exp(rate100.trend), lower = exp(lower.CL), upper = exp(upper.CL))
@@ -138,14 +123,14 @@ slope_ct <- as.data.frame(contrast(emt, "trt.vs.ctrl", ref = 1, adjust = "none")
 cat("\nR3. Fold change per 100 kg N/ha\n"); print(fold_tab, digits = 3)
 print(slope_ct[, c("contrast", "year", "estimate", "SE", "p.value")], digits = 3)
 
-# ---- R4. Ratio to URE at set rates -------------------------------------------
-# ratio = exp(slope difference x N); its P is the slope contrast above
+## ---- R4. Ratio to URE at set rates
+## ratio = exp(slope difference x N); its P is the slope contrast above
 rates <- c(140, 196, 252, 336)
 ratio_tab <- slope_ct %>% select(contrast, year, estimate, p.value)
 for (r in rates) ratio_tab[[paste0("N", r)]] <- round(exp(ratio_tab$estimate * r / 100), 2)
 cat("\nR4. Ratio of predicted emission to URE\n"); print(ratio_tab, digits = 3)
 
-# ---- R5. Sensitivity: plot 410 and FNH3 --------------------------------------
+## ---- R5. Sensitivity: plot 410 and FNH3
 d410 <- subset(n2o, !(crop_year == 2025 & plot == 410))
 cat("\nR5. Without plot 410\n")
 print(lrt(update(s4_none, data = d410), update(s4, data = d410), "Slope, no plot 410"))
@@ -154,17 +139,17 @@ fin_noF  <- update(fin, data = droplevels(subset(n2o, fert != "FNH3")))
 fold_noF <- exp(as.data.frame(emtrends(fin_noF, ~ trt | year, var = "rate100"))$rate100.trend)
 print(data.frame(fold_tab[, 1:2], fold = round(fold_tab$fold, 2), no_plot410 = round(fold_410, 2), no_FNH3 = round(c(fold_noF, NA), 2)))
 
-# ---- R6. Residual diagnostics --------------------------------------------------
+## ---- R6. Residual diagnostics
 r_std <- resid(fin, type = "normalized")
 cat("\nR6. Standardized residuals beyond 2:", sum(abs(r_std) > 2), " beyond 3:", sum(abs(r_std) > 3), "\n")
 print(n2o[abs(r_std) > 2, c("crop_year", "fert", "rate_kg_ha", "plot", "y")])
 plot(fin, resid(., type = "n") ~ fitted(.) | trt, abline = 0)
 qqnorm(fin, ~ resid(., type = "n"))
 
-# ---- R7. Pairwise N source comparisons of the slope, Fisher's protected LSD ---
-# all pairs within year, unadjusted t-tests on the log-scale slope = LSD.
-# Interpret only because the R1 likelihood-ratio test of N source is significant.
-# exp(estimate) = ratio of fold change per 100 kg N/ha between the two sources
+## ---- R7. Pairwise N source comparisons of the slope, Fisher's protected LSD
+## all pairs within year, unadjusted t-tests on the log-scale slope = LSD.
+## Interpret only because the R1 likelihood-ratio test of N source is significant.
+## exp(estimate) = ratio of fold change per 100 kg N/ha between the two sources
 lsd_ct <- as.data.frame(pairs(emt, adjust = "none")) %>%
   mutate(ratio_per100N = exp(estimate))
 lsd_tab <- as.data.frame(multcomp::cld(emt, adjust = "none", Letters = letters)) %>%
@@ -174,7 +159,7 @@ cat("\nR7. LSD comparisons of the slope among N sources, within year (alpha = 0.
 print(lsd_ct[, c("contrast", "year", "estimate", "SE", "t.ratio", "p.value", "ratio_per100N")], digits = 3)
 print(lsd_tab, digits = 3)
 
-# save tables
+## save tables
 write_csv(fn_tab,    file.path(out_dir, "M2_function_comparison.csv"))
 write_csv(step_tab,  file.path(out_dir, "M3_model_development.csv"))
 write_csv(drop_tab,  file.path(out_dir, "M4_terms_not_retained.csv"))
@@ -183,13 +168,10 @@ write_csv(ratio_tab, file.path(out_dir, "R4_ratio_to_URE.csv"))
 write_csv(lsd_ct,    file.path(out_dir, "R7_slope_LSD_pairs.csv"))
 write_csv(lsd_tab,   file.path(out_dir, "R7_slope_LSD_letters.csv"))
 
-# =============================================================================
-# FIGURES
-# =============================================================================
-
-# ---- F1. Observed vs simulated -----------------------------------------------
-# simulate_lme (psim = 2): new data from the fitted model, including residual
-# error, 1000 times; back-transformed and summarized per plot
+## FIGURES
+## ---- F1. Observed vs simulated
+## simulate_lme (psim = 2): new data from the fitted model, including residual
+## error, 1000 times; back-transformed and summarized per plot
 set.seed(101)
 sims <- exp(simulate_lme(fin, nsim = 1000, psim = 2))
 n2o$sim_med <- apply(sims, 1, median)
@@ -212,7 +194,7 @@ p_ovs <- ggplot(n2o, aes(x = sim_med, y = y, color = fert)) +
 p_ovs
 ggsave(file.path(out_dir, "n2o_observed_vs_simulated.png"), p_ovs, width = 8, height = 4, dpi = 300)
 
-# ---- F2. Fitted curves with IPCC 1% EF ---------------------------------------
+## ---- F2. Fitted curves with IPCC 1% EF
 pred <- expand.grid(rate100 = seq(0, 3.36, length.out = 100), trt = levels(n2o$trt)) %>%
   mutate(trt  = factor(trt, levels = levels(n2o$trt)),
          year = factor(sub("_.*", "", trt)),
